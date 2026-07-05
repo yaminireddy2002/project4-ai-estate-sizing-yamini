@@ -1,0 +1,48 @@
+version: 1
+owner: itadmin@gracemercy.org
+review_cadence_days: 90
+
+# Storage Tiers mapped to media patterns found in storage_audit.sh
+tiers:
+  hot:   { media: nvme_ssd,  iops_floor: 50000, target_usd_per_gb_month: 0.20 }
+  warm:  { media: sata_ssd,  iops_floor: 5000,  target_usd_per_gb_month: 0.08 }
+  cold:  { media: hdd_raid6, iops_floor: 150,   target_usd_per_gb_month: 0.02 }
+  archive: { media: object_glacier_class, retrieval_hours: 12, target_usd_per_gb_month: 0.004 }
+
+classes:
+  - name: model_weights
+    sensitivity: internal
+    tier: hot
+    irreplaceable: true       # Fine-tuned weights cannot be easily re-derived
+    retention: indefinite
+    lineage_required: true
+
+  - name: vector_index
+    sensitivity: internal
+    tier: hot
+    irreplaceable: false      # Rebuildable from source chunks
+    retention: while_in_service
+
+  - name: rag_corpus
+    sensitivity: internal
+    tier: warm
+    irreplaceable: true       # Historical records, handbooks, and sermons
+    retention: indefinite
+
+  - name: training_data_pii
+    sensitivity: restricted   # Contains pastoral-care and donor PII
+    tier: warm
+    encryption_at_rest: required
+    retention_days: 365       # Hard liability window; delete after training cycle
+    lineage_required: true    # Ties to EU AI Act Art. 10 provenance compliance
+
+  - name: scratch_space
+    sensitivity: internal
+    tier: warm
+    irreplaceable: false      # Easily cleared transient workspace
+    retention_days: 1         # Cleared automatically post-ingestion pipeline
+
+  - name: raw_system_logs
+    sensitivity: internal
+    tier: cold
+    retention_days: 90        # Automatically purged to minimize liability

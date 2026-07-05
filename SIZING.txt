@@ -1,0 +1,94 @@
+Project 4 — Size the AI Estate
+Student Name: Yamini
+Scenario: Sizing and storage plan for Grace & Mercy Lutheran Ministries
+
+======================================================================
+1. MODEL WEIGHT SIZING & DEPLOYED VRAM (WITH HEADROOM)
+======================================================================
+Formula:
+  Weights on Disk = Parameters × Bytes per Weight (Quantization)
+  Deployed VRAM   = Weights on Disk × Deployed Headroom Factor (1.25)
+
+Chosen Quantization: INT4 (0.5 bytes per weight)[cite: 4, 5]
+Headroom Factor: 25% (accounts for KV cache, activations, and framework)[cite: 5]
+
+--- 13B Model Pathway ---
+* Model Weights on Disk: 13,000,000,000 × 0.5 = 6,500,000,000 bytes
+  6,500,000,000 ÷ 1,073,741,824 = 6.05 GB[cite: 4]
+* Deployed Runtime VRAM: 6.05 GB × 1.25 = 7.56 GB Deployed VRAM
+
+--- 70B Model Pathway ---
+* Model Weights on Disk: 70,000,000,000 × 0.5 = 35,000,000,000 bytes
+  35,000,000,000 ÷ 1,073,741,824 = 32.60 GB[cite: 4]
+* Deployed Runtime VRAM: 32.60 GB × 1.25 = 40.75 GB Deployed VRAM[cite: 5]
+
+GPU Recommendation & VRAM Reality Check:
+• The school's existing 48 GB GPU comfortably accommodates the 13B model (7.56 GB deployed)[cite: 4].
+• While the 70B model's weights (32.60 GB) physically fit on the 48 GB card, its fully deployed footprint with KV cache hits 40.75 GB[cite: 4, 5]. This leaves less than 8 GB of VRAM headroom for multi-user context windows or batching. The 48 GB card is the absolute practical minimum floor; the 13B model remains the safer, more stable choice for single-card operations[cite: 4, 5].
+
+======================================================================
+2. QUANTIZATION TRADE STUDY (70B MODEL CANDIDATE)
+======================================================================
+Hedged for current standards as of mid-2026:
+
+Precision | Disk Size | Deployed VRAM (1.25x) | Quality/Perplexity Cost
+----------|-----------|-----------------------|-----------------------------------
+FP16      | 130.38 GB | 162.98 GB              | Baseline (Zero Degradation)[cite: 5]
+INT8      |  65.19 GB |  81.49 GB              | Negligible Perplexity Increase[cite: 5]
+INT4      |  32.60 GB |  40.75 GB              | Minor Degrade; Noticeable in Logic[cite: 4, 5]
+
+Recommendation: Deploy the 13B INT4 model on current hardware to maintain stable token throughput without out-of-memory errors.
+
+======================================================================
+3. VECTOR DATABASE SIZING & MATRYOSHKA ANALYSIS
+======================================================================
+Chosen Precision: Halfvec (2 bytes per dimension)[cite: 2, 4]
+Reasoning: Halves vector storage compared to Float32 while protecting semantic accuracy[cite: 4].
+
+* Raw Storage Formula: Vectors × Dimensions × Bytes per Dimension
+  5,000,000 × 1536 × 2 = 15,360,000,000 bytes
+  15,360,000,000 ÷ 1,073,741,824 = 14.31 GB (Raw Vector Storage)[cite: 4]
+
+* HNSW Index Graph Overhead (~10%):
+  14.31 GB × 0.10 = 1.43 GB[cite: 4]
+
+* Total Vector DB Requirement: 14.31 GB + 1.43 GB = 15.74 GB[cite: 4]
+
+--- Matryoshka Truncation Alternative Note ---
+If we truncate dimensions from 1536 down to 256 using Matryoshka embeddings:
+* New Raw Vector Storage: 5,000,000 × 256 × 2 = 2,560,000,000 bytes (~2.38 GB)
+* This saves ~11.93 GB of storage. 
+* Final Recommendation: AGAINST truncation for this ministry. Because pastoral care files, handbooks, and sermons use nuanced text contexts, saving ~12 GB of disk space isn't worth risking retrieval accuracy or losing subtle conceptual relationships.
+
+======================================================================
+4. DATASET SIZING ESTIMATES
+======================================================================
+Assumptions:
+* RAG Corpus: 50,000 docs (sermons, handbooks, care summaries) at 500 KB average = 23.84 GB[cite: 4].
+* Fine-Tuning Set: 10,000 approved internal Q&A pairs at 5 KB average = 0.05 GB[cite: 4].
+Total Raw Dataset Storage: 23.89 GB[cite: 4]
+
+======================================================================
+5. TOTAL ESTATE SIZE SUMMARY
+======================================================================
+Sum of Final Asset Footprints (13B INT4 Recommended Deployment):
+  6.05 GB (Weights) + 15.74 GB (Vector DB) + 23.89 GB (Datasets) = 45.68 GB[cite: 4]
+
+Final Purchase Statement:
+"We are purchasing 45.68 GB of total system capacity, which safely resolves within our current local storage allocations."
+
+======================================================================
+6. STORAGE ASSET TIERING TABLE
+======================================================================
+Grounded via real production storage signals from running `storage_audit.sh`:
+* ROTA=0 detected on NVMe/SSD (/dev/nvme0n1) -> assigned to Hot/Warm[cite: 1].
+* ROTA=1 detected on spinning HDD RAID arrays -> assigned to Cold/Archive[cite: 1].
+
+Asset Class         | Tier    | Target Media  | IOPS/Throughput Justification
+--------------------|---------|---------------|------------------------------------------
+Model Weights       | Hot     | NVMe SSD      | Ultra-low latency reads required for active token generation.
+Vector Index        | Hot     | NVMe SSD      | High random IOPS required during live similarity searches.
+RAG Corpus          | Warm    | SATA SSD      | Fast sequential reads needed for text block chunk extraction.
+Fine-Tuning Data    | Warm    | SATA SSD      | Steady read access patterns required during model training[cite: 3].
+Raw System Logs     | Cold    | HDD RAID6     | Low-cost append-heavy sequential storage with low IOPS needs[cite: 3].
+Scratch Space       | Warm    | NVMe/SATA SSD | Fast temporary workspace used when generating new embeddings[cite: 3].
